@@ -222,7 +222,7 @@ function instructionsFor(c: Candidate, hours: WeatherHour[], rainHours: WeatherH
 
   const all = inOrder(S, new Set(perHour.flatMap((p) => p.worn)));
   if (all.length === 0) {
-    out.push('Celý deň vystačíš so základným outfitom.');
+    out.push(c.coverageFail ? 'Celý deň nos základný outfit.' : 'Celý deň vystačíš so základným outfitom.');
   } else if (ctx.tMax - ctx.tMin < LAYERING_SWING_C) {
     out.push(`Celý deň si obleč aj: ${names(all)}.`);
   } else {

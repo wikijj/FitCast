@@ -153,6 +153,12 @@ describe('OutfitEngine', () => {
     expect(r.suggestion.instructions).toEqual(['Celý deň vystačíš so základným outfitom.']);
   });
 
+  it('O-T17 no layers in cold weather → neutral instruction plus coverage warning', () => {
+    const r = ok(generateOutfit([tshirt, jeans, sneakers], hours([[8, 6], [13, 20]])));
+    expect(r.suggestion.instructions).toEqual(['Celý deň nos základný outfit.']);
+    expect(r.suggestion.warnings[0]).toContain('nepokryjú najchladnejšiu časť dňa (6 °C)');
+  });
+
   it('O-T14 small swing with sweater needed → one all-day instruction (A11.2)', () => {
     const r = ok(generateOutfit([tshirt, sweater, jeans, sneakers], hours([[9, 12], [13, 16], [19, 13]])));
     expect(r.suggestion.layerIds).toEqual(['sweater']);
