@@ -1,0 +1,22 @@
+{
+ "results": [
+  {
+   "id": 3056508,
+   "name": "Žilina",
+   "latitude": 49.22315,
+   "longitude": 18.73941,
+   "country": "Slovensko",
+   "admin1": "Žilinský kraj",
+   "timezone": "Europe/Bratislava"
+  },
+  {
+   "id": 3056509,
+   "name": "Žilina",
+   "latitude": 48.35,
+   "longitude": 18.32,
+   "country": "Slovensko",
+   "timezone": "Europe/Bratislava"
+  }
+ ],
+ "generationtime_ms": 0.6
+}
