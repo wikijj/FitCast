@@ -250,7 +250,8 @@ Označenie: `H` = hodnotené hodiny, `Tmax`/`Tmin` = max./min. teplota v `H`, `R
   5. `signature` abecedne (stabilné poradie).
 - **O9 – vhodné outfity a alternatíva.** Vhodné sú kandidáti s rovnakými prvými tromi zložkami skóre ako najlepší kandidát. Prvý návrh = index 0. **Navrhnúť iný outfit** vráti index `(i + 1) mod n`. Pri `n == 1` sa návrh nemení a zobrazí sa „Ďalší vhodný outfit momentálne nemáš.“ (A9.1, A9.2). `total = n`.
 - **O10 – pokyny podľa častí dňa (A11.2).** Pre každú časť dňa (D9) s hodinami: `P(časť)` = zjednotenie `W(h)` cez jej hodiny. Názov vrstvy = `name`, inak typ („Sveter“, „Bunda“, „Kabát“); viac vrstiev sa spojí „ a “.
-  - Ak `Tmax − Tmin < LAYERING_SWING_C`: jeden pokyn pre celý deň – „Celý deň si obleč aj: X.“, ak zjednotenie nie je prázdne, inak „Celý deň vystačíš so základným outfitom.“
+  - Ak počas celého dňa netreba žiadnu vrstvu (zjednotenie `W(h)` cez všetky hodiny je prázdne): jediný pokyn „Celý deň vystačíš so základným outfitom.“
+  - Inak ak `Tmax − Tmin < LAYERING_SWING_C`: jeden pokyn pre celý deň – „Celý deň si obleč aj: X.“
   - Inak pre prvú časť: „Ráno si obleč aj: X.“ alebo „Ráno vystačíš so základným outfitom.“ Pre ďalšie časti voči predchádzajúcej: odložené vrstvy → „Popoludní môžeš odložiť: X.“; pridané → „Večer si znovu obleč: X.“ (alebo „Večer si obleč aj: X.“, ak ju predtým nemal); bez zmeny a neprázdne → „Večer si nechaj: X.“; bez zmeny a prázdne → žiadny pokyn.
   - Ak `rainRisk` a v `S` je vrstva s `rainSuitable`: navyše „Okolo HH:00 hrozí dážď – maj po ruke: X.“ (HH = prvá dažďová hodina).
 - **O11 – upozornenia (A8.3, A11.3).** Pridajú sa k návrhu (nie namiesto neho):

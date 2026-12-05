@@ -147,6 +147,12 @@ describe('OutfitEngine', () => {
     });
   });
 
+  it('O-T16 big swing but no layer needed → single all-day instruction', () => {
+    const r = ok(generateOutfit([tshirt, jeans, sneakers], hours([[8, 16], [13, 24], [20, 22]])));
+    expect(r.suggestion.layerIds).toEqual([]);
+    expect(r.suggestion.instructions).toEqual(['Celý deň vystačíš so základným outfitom.']);
+  });
+
   it('O-T14 small swing with sweater needed → one all-day instruction (A11.2)', () => {
     const r = ok(generateOutfit([tshirt, sweater, jeans, sneakers], hours([[9, 12], [13, 16], [19, 13]])));
     expect(r.suggestion.layerIds).toEqual(['sweater']);

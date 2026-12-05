@@ -220,9 +220,11 @@ function instructionsFor(c: Candidate, hours: WeatherHour[], rainHours: WeatherH
   const perHour = hours.map((h) => ({ h, worn: wornAt(c.top, S, h) }));
   const out: string[] = [];
 
-  if (ctx.tMax - ctx.tMin < LAYERING_SWING_C) {
-    const all = inOrder(S, new Set(perHour.flatMap((p) => p.worn)));
-    out.push(all.length > 0 ? `Celý deň si obleč aj: ${names(all)}.` : 'Celý deň vystačíš so základným outfitom.');
+  const all = inOrder(S, new Set(perHour.flatMap((p) => p.worn)));
+  if (all.length === 0) {
+    out.push('Celý deň vystačíš so základným outfitom.');
+  } else if (ctx.tMax - ctx.tMin < LAYERING_SWING_C) {
+    out.push(`Celý deň si obleč aj: ${names(all)}.`);
   } else {
     const parts: { part: DayPart; worn: ClothingItem[] }[] = [];
     for (const part of DAY_PARTS) {

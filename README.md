@@ -45,7 +45,7 @@ Na reálnom Android telefóne alebo iPhone: nainštaluj **Expo Go** z obchodu, t
 ```powershell
 npm run typecheck      # TypeScript
 npm run lint           # ESLint
-npm test               # Vitest – 84 testov domény, úložiska a služieb
+npm test               # Vitest – 85 testov domény, úložiska a služieb
 npm run build          # expo export pre Android – overí, že sa appka zbalí
 ```
 
