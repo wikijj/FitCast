@@ -38,7 +38,7 @@ Pred reportom spusti všetky, ktoré v danom kroku existujú. Neúspešný test 
 
 - Vývojárka pracuje na **Windows** (PowerShell). V `package.json` skriptoch nepoužívaj Unixovú syntax (`rm -rf`, `export VAR=`).
 - Aplikácia sa testuje v **Android emulátore** (Android Studio) cez Expo Go. Mac ani iOS simulátor nie je k dispozícii.
-- Agenti nevedia klikať v emulátore. Položky R1–R18 z DESIGN.md §12.3 uveď v reporte ako ručné testy pre človeka.
+- Agenti nevedia klikať v emulátore. Položky R1–R22 z DESIGN.md §12.3 uveď v reporte ako ručné testy pre človeka.
 
 ## Git
 

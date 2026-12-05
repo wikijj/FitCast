@@ -10,7 +10,7 @@ Vstup: schválený návrh v `$1` (v tomto repozitári `DESIGN.md`) a voliteľne
 Ak je `$2` zadané, ROZSAH behu je iba tento krok: každému subagentovi
 povedz, nech implementuje alebo overuje IBA tento krok, skoršie kroky
 považuje za hotové v kóde a neskoršie nechá na pokoji. Ak `$2` chýba,
-rozsahom je celý dokument (neodporúča sa, DESIGN.md riziko R8).
+rozsahom je celý dokument (neodporúča sa, DESIGN.md riziko K8).
 
 Ty sám NEPÍŠEŠ ani NEREVIDUJEŠ kód. Delegovanie prebieha na dvoch
 subagentov a prácu medzi nimi smeruješ podľa ich reportov.

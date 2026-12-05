@@ -28,10 +28,10 @@ FitCast je offline-first mobilná aplikácia (React Native, Expo SDK 58, TypeScr
 | D8 | Hodnotené okno dňa | Od aktuálnej celej hodiny (najskôr **06:00**) do **23:00** dnešného dňa lokality, vrátane. Spustenie o 02:30 → 06:00–23:00; o 14:40 → 14:00–23:00; o 23:10 → iba 23:00. |
 | D9 | Časti dňa | **Ráno** 06:00–11:59, **popoludnie** 12:00–17:59, **večer** 18:00–23:59. |
 | D10 | Fotografie | Vybraná fotografia sa skopíruje do `Paths.document/wardrobe/<id>.jpg`. V DB je uložený iba **názov súboru** (`image_file`), nie absolútna URI – cesta k priečinku aplikácie sa môže zmeniť po aktualizácii. URI sa skladá pri čítaní. |
-| D11 | Identifikátory | `id` = textový reťazec z `IdGen` (`Date.now().toString(36)` + 8 náhodných znakov base36). Pre jedného lokálneho používateľa postačuje; bez ďalšej závislosti. |
+| D11 | Identifikátory | `id` = textový reťazec z `IdGen`: `Date.now().toString(36)`, pomlčka a 8 náhodných znakov base36 (napr. `mic3x1k2-4f9a0b2c`). Pre jedného lokálneho používateľa postačuje; bez ďalšej závislosti. |
 | D12 | Lokalita | Ukladá sa ako JSON v tabuľke `settings` pod kľúčom `location`. GPS lokalita má `displayName = "Moja poloha"`. |
-| D13 | Počasie sa necachuje | Predpoveď sa drží iba v pamäti. Pri chybe sa vymaže, takže staré dáta sa nikdy neukážu ako aktuálne (A7.3). Načíta sa pri štarte, po zmene lokality a cez **Skúsiť znova** / potiahnutie nadol. |
-| D14 | Timeout siete | 10 s cez `AbortController`. |
+| D13 | Počasie sa necachuje | Predpoveď sa drží iba v pamäti. Pri chybe sa vymaže, takže staré dáta sa nikdy neukážu ako aktuálne (A7.3). Načíta sa pri štarte, po zmene lokality, cez **Skúsiť znova** / potiahnutie nadol a pri návrate aplikácie do popredia (`AppState` → `active`), ak od posledného načítania uplynulo viac ako `FORECAST_MAX_AGE_MS` = 30 min. Pred zobrazením hodín na Domove aj pred výpočtom outfitu sa okno dňa znova oreže podľa aktuálneho času (P7). |
+| D14 | Timeouty | Sieť 10 s cez `AbortController` (`NETWORK_TIMEOUT_MS`). GPS 15 s (`GPS_TIMEOUT_MS`), potom posledná známa poloha. |
 | D15 | Stav aplikácie | Bez knižnice na stav. React kontext `AppContext` drží `Db`, lokalitu a stav predpovede; obrazovka šatníka načítava dáta v `useFocusEffect`. |
 | D16 | Texty | Všetky texty UI po slovensky v `src/strings.ts`. Identifikátory v kóde po anglicky. |
 | D17 | Ikony | `@expo/vector-icons` (Ionicons), súčasť Expo Go. |
@@ -105,7 +105,9 @@ interface WeatherHour {
 
 interface Forecast {
   locationName: string;
-  hours: WeatherHour[];     // iba hodnotené okno dňa (D8)
+  utcOffsetSeconds: number; // posun lokality, potrebný pre P7
+  fetchedAt: number;        // epoch ms načítania (D13)
+  hours: WeatherHour[];     // hodnotené okno dňa (D8) v čase načítania
 }
 
 interface LocationSelection {
@@ -187,7 +189,7 @@ type IdGen = () => string;
   - **W2** `remove` zmaže riadok, potom súbor. Chyba pri mazaní súboru sa ignoruje (riadok je už preč).
   - **W3** `list` vracia kúsky zoradené podľa `created_at` zostupne.
 - **`weatherService`**: `fetchForecast(location, nowMs)` → `Forecast` alebo `WeatherError` (`offline` | `bad_response`). Postaví URL (§8.1), zavolá `HttpGet` s timeoutom D14 a výsledok spracuje funkciami z §7.2.
-- **`locationService`**: `searchCity(name)` → zoznam `LocationSelection` alebo `[]`; `load()` / `save(loc)` cez `settingsRepo`.
+- **`locationService`**: `searchCity(name)` → `{ ok: true; results: LocationSelection[] }` (prázdne `results` = mesto sa nenašlo) alebo `{ ok: false }` pri chybe siete či HTTP; `load()` / `save(loc)` cez `settingsRepo`.
 
 ## 6. Pravidlá validácie oblečenia (`src/domain/validation.ts`)
 
@@ -222,6 +224,7 @@ Tlačidlo **Uložiť** je aktívne, až keď `validateDraft` nevráti žiadnu ch
 - **P3** Hodnotené hodiny = hodiny s dátumom `today` a hodinou `>= max(currentHour, DAY_START_HOUR)` (D8).
 - **P4** Prázdne okno → `OutfitResult.kind = 'no_weather'`; obrazovka Domov ukáže „Predpoveď na dnešok nie je dostupná.“
 - **P5** Súhrn častí dňa (A7.2): pre každú časť z D9, ktorá má aspoň jednu hodinu, min. a max. zaokrúhlená teplota, napr. „Ráno 7–12 °C“.
+- **P7** Orezanie v čase použitia: `currentHours(forecast, nowMs)` = P3 nad `forecast.hours` s `forecast.utcOffsetSeconds`. Ak sa medzičasom zmenil lokálny deň, výsledok je prázdny a platí P4.
 - **P6** Popis kódu počasia (WMO): 0 Jasno; 1–2 Polojasno; 3 Zamračené; 45, 48 Hmla; 51–57 Mrholenie; 61–67 Dážď; 71–77 Sneh; 80–82 Prehánky; 85–86 Snehové prehánky; 95–99 Búrka; inak „–“.
 
 ### 7.3 Pravidlá
@@ -231,7 +234,7 @@ Označenie: `H` = hodnotené hodiny, `Tmax`/`Tmin` = max./min. teplota v `H`, `R
 - **O1 – chýbajúce kategórie.** Ak v šatníku nie je žiadny `top`, `bottom` alebo `shoes`, výsledok je `missing` so správou „Na outfit ti chýba: vrchný diel, obuv.“ (vymenúva všetky chýbajúce, v poradí vrchný diel, spodný diel, obuv). Outfit sa nevytvorí (A10.1).
 - **O2 – základ na teplú časť dňa.** Kandidáti na `top`, `bottom`, `shoes` sú kúsky, ktoré sedia na `Tmax` (A11.1). Ak v niektorej kategórii taký nie je, výsledok je `missing` so správou „Nemáš vrchný diel vhodný na 21 °C.“ (pre každú takú kategóriu jedna správa; teplota zaokrúhlená).
 - **O3 – poradie kandidátov v kategórii.** Zoradiť podľa: (a) pri `rainRisk` najprv `rainSuitable` (iba obuv), (b) nižšie `minTempC` skôr (väčšie pokrytie chladu, iba spodný diel a obuv), (c) `createdAt` zostupne, (d) `id`. Ponechať prvých `MAX_CANDIDATES_PER_CATEGORY`.
-- **O4 – sady vrstiev.** Z `outer_layer` sa tvoria sady: `{}`, `{sveter}`, `{bunda|kabát}`, `{sveter, bunda|kabát}`. Najviac jeden sveter a jedna bunda/kabát.
+- **O4 – sady vrstiev.** Do sád vstupujú iba vrstvy, ktoré sa dajú nosiť aspoň v najchladnejšej hodine: `maxTempC >= Tmin`. Z nich sa tvoria sady `{}`, `{sveter}`, `{bunda|kabát}`, `{sveter, bunda|kabát}`; najviac jeden sveter a jedna bunda/kabát.
 - **O5 – dolná hranica oblečenia.** `bound(top, S) = min(top.minTempC, min(l.minTempC pre l v S)) − (|S| == 2 ? COMBO_BONUS_C : 0)`. Kombinácia znesie hodinu s teplotou `t`, ak `bound <= t`.
 - **O6 – výber sady vrstiev k vrchnému dielu.** Pre daný `top` sa vyberie sada `S` podľa poradia (lexikograficky, menšie lepšie):
   1. pokrytie: `bound(top, S) <= Tmin` → 0, inak 1;
@@ -241,7 +244,7 @@ Označenie: `H` = hodnotené hodiny, `Tmax`/`Tmin` = max./min. teplota v `H`, `R
   5. súčet `minTempC` vrstiev väčší lepšie (ľahšie vrstvy);
   6. `id` vrstiev abecedne.
   Ak `bound(top, {}) <= Tmin` a nehrozí dážď, `S = {}`.
-- **O7 – nosenie po hodinách.** Pre každú hodinu `h` v `H` sa z `S` vyberie najmenšia podmnožina `W(h)`, pre ktorú `bound(top, W) <= h.temperatureC`, v poradí: `{}` → jednotlivé vrstvy od najvyššieho `minTempC` → obe. Ak žiadna nestačí, `W(h) = S`. Ak `h` je dažďová a `S` obsahuje vrstvu s `rainSuitable`, tá sa do `W(h)` pridá vždy.
+- **O7 – nosenie po hodinách.** Pre každú hodinu `h` v `H` sa z `S` vyberie najmenšia podmnožina `W(h)`, pre ktorú `bound(top, W) <= h.temperatureC`, v poradí: `{}` → jednotlivé vrstvy od najvyššieho `minTempC` → obe. Do `W(h)` smú ísť iba vrstvy s `maxTempC >= h.temperatureC` (horná hranica). Ak žiadna povolená podmnožina nestačí, `W(h)` = všetky povolené vrstvy z `S`. Dážď `W(h)` neovplyvňuje; nepremokavú vrstvu rieši pokyn o daždi v O10.
 - **O8 – kandidát a jeho skóre.** Kandidát = (`top`, `bottom`, `shoes`, `S` z O6). Skóre (lexikograficky, menšie lepšie):
   1. `coverageFail` – O6 bod 1;
   2. `rainProblems` – pri `rainRisk`: (obuv nie je `rainSuitable` ? 1 : 0) + (`S` bez `rainSuitable` vrstvy ? 1 : 0);
@@ -250,7 +253,7 @@ Označenie: `H` = hodnotené hodiny, `Tmax`/`Tmin` = max./min. teplota v `H`, `R
   5. `signature` abecedne (stabilné poradie).
 - **O9 – vhodné outfity a alternatíva.** Vhodné sú kandidáti s rovnakými prvými tromi zložkami skóre ako najlepší kandidát. Prvý návrh = index 0. **Navrhnúť iný outfit** vráti index `(i + 1) mod n`. Pri `n == 1` sa návrh nemení a zobrazí sa „Ďalší vhodný outfit momentálne nemáš.“ (A9.1, A9.2). `total = n`.
 - **O10 – pokyny podľa častí dňa (A11.2).** Pre každú časť dňa (D9) s hodinami: `P(časť)` = zjednotenie `W(h)` cez jej hodiny. Názov vrstvy = `name`, inak typ („Sveter“, „Bunda“, „Kabát“); viac vrstiev sa spojí „ a “.
-  - Ak počas celého dňa netreba žiadnu vrstvu (zjednotenie `W(h)` cez všetky hodiny je prázdne): jediný pokyn „Celý deň vystačíš so základným outfitom.“ (pri `coverageFail` namiesto toho „Celý deň nos základný outfit.“, aby pokyn neodporoval upozorneniu O11)
+  - Ak počas celého dňa netreba žiadnu vrstvu (zjednotenie `W(h)` cez všetky hodiny je prázdne): jediný pokyn „Celý deň vystačíš so základným outfitom.“; pri `coverageFail` namiesto toho „Celý deň nos základný outfit.“
   - Inak ak `Tmax − Tmin < LAYERING_SWING_C`: jeden pokyn pre celý deň – „Celý deň si obleč aj: X.“
   - Inak pre prvú časť: „Ráno si obleč aj: X.“ alebo „Ráno vystačíš so základným outfitom.“ Pre ďalšie časti voči predchádzajúcej: odložené vrstvy → „Popoludní môžeš odložiť: X.“; pridané → „Večer si znovu obleč: X.“ (alebo „Večer si obleč aj: X.“, ak ju predtým nemal); bez zmeny a neprázdne → „Večer si nechaj: X.“; bez zmeny a prázdne → žiadny pokyn.
   - Ak `rainRisk` a v `S` je vrstva s `rainSuitable`: navyše „Okolo HH:00 hrozí dážď – maj po ruke: X.“ (HH = prvá dažďová hodina).
@@ -321,9 +324,9 @@ Chýbajúci kľúč `results` alebo prázdne pole = mesto sa nenašlo (A6.2). `d
 | Trasa | Obsah |
 |---|---|
 | `(tabs)/index` **Domov** | Bez lokality: text a tlačidlo **Nastaviť polohu**. S lokalitou: názov lokality + **Zmeniť**, súhrn častí dňa (P5), vodorovný zoznam hodín (čas, teplota, % zrážok, popis P6), tlačidlo **Navrhnúť outfit** (neaktívne počas načítania a pri chybe). Chyba → text z §8.3 a **Skúsiť znova**. Potiahnutie nadol = nové načítanie. |
-| `(tabs)/wardrobe` **Šatník** | Filtre Všetko / Vrchné diely / Spodné diely / Vrchné vrstvy / Obuv. Mriežka 2 stĺpce: fotka, kategória (pri vrstve typ), interval „5 až 18 °C“, ikona dáždnika pri `rainSuitable`. Tlačidlo koša → potvrdenie „Odstrániť tento kúsok?“ (A5.1). Plávajúce tlačidlo **Pridať oblečenie**. Prázdny stav „Šatník je prázdny. Pridaj prvý kúsok oblečenia.“ (A4.2). |
-| `add-clothing` | Náhľad fotky + **Vybrať z galérie**, výber kategórie (4 tlačidlá), pri vrstve výber typu, polia Teplota od / do (číselná klávesnica s mínusom), prepínač „Vhodné do dažďa“, voliteľný názov, chyby pod poliami, **Uložiť** / **Zrušiť**. Zlyhanie uloženia → „Kúsok sa nepodarilo uložiť. Skús to znova.“ |
-| `location` | **Použiť moju polohu** s vysvetlením. Zamietnutie → „Bez povolenia polohy zadaj mesto ručne.“ Pole na mesto + **Hľadať**, zoznam výsledkov na výber, chyby z §8.2/8.3. Po výbere návrat na Domov a nové načítanie. |
+| `(tabs)/wardrobe` **Šatník** | Filtre Všetko / Vrchné diely / Spodné diely / Vrchné vrstvy / Obuv. Mriežka 2 stĺpce: fotka, kategória (pri vrstve typ), interval „5 až 18 °C“, ikona dáždnika pri `rainSuitable`. Tlačidlo koša → potvrdenie „Odstrániť tento kúsok?“ (A5.1). Zlyhanie odstránenia → „Kúsok sa nepodarilo odstrániť. Skús to znova.“ Plávajúce tlačidlo **Pridať oblečenie**. Prázdny stav „Šatník je prázdny. Pridaj prvý kúsok oblečenia.“ (A4.2). |
+| `add-clothing` | Náhľad fotky + **Vybrať z galérie**, výber kategórie (4 tlačidlá), pri vrstve výber typu, polia Teplota od / do (číselná klávesnica s mínusom: Android `keyboardType="numeric"`, iOS `"numbers-and-punctuation"`), prepínač „Vhodné do dažďa“, voliteľný názov, **Uložiť** / **Zrušiť**. Chyby pod poliami: V3/V4/V7 hneď po zadaní do poľa; V1, V2, V6 pri fotke, kategórii a type vrstvy, len čo používateľ zmenil ktorékoľvek pole (dovtedy iba nápoveda „Vyplň fotografiu, kategóriu a teploty.“). Zlyhanie uloženia → „Kúsok sa nepodarilo uložiť. Skús to znova.“ |
+| `location` | **Použiť moju polohu** s vysvetlením. Zamietnutie → „Bez povolenia polohy zadaj mesto ručne.“ GPS čaká najviac `GPS_TIMEOUT_MS`, potom skúsi poslednú známu polohu, inak „Polohu sa nepodarilo zistiť. Zadaj mesto ručne.“ Pole na mesto + **Hľadať**, zoznam výsledkov na výber, chyby z §8.2/8.3. Po výbere návrat na Domov a nové načítanie. Zlyhanie uloženia lokality → „Polohu sa nepodarilo uložiť. Skús to znova.“ |
 | `outfit` | Fotky: vrchný diel, spodný diel, obuv, vrstvy (s popisom). Sekcia **Počas dňa** s pokynmi (O10), sekcia **Upozornenia** (O11). **Navrhnúť iný outfit** a pod ním „Návrh 1 z 3“. Pri `missing`: zoznam správ a tlačidlo **Do šatníka**. Pri `no_weather`: „Najprv načítaj predpoveď počasia.“ |
 
 - Chýbajúci súbor fotky (`Image` `onError`) → sivý zástupný obrázok s ikonou; kúsok sa dá stále odstrániť.
@@ -379,7 +382,7 @@ Oba agenti MUSIA pred reportom spustiť `typecheck`, `lint`, `test` a `build` (t
 
 ### 12.3 Väzba kritérií na testy
 
-**A** = automatický test (súbor v `tests/`), **R** = ručne v emulátore.
+**A** = automatický test (súbor v `tests/`), **R** = ručne v emulátore. (Riziká v §14 majú označenie K.)
 
 | AC | Ako je splnené | Overenie |
 |---|---|---|
@@ -395,21 +398,21 @@ Oba agenti MUSIA pred reportom spustiť `typecheck`, `lint`, `test` a `build` (t
 | A6.1 | `location` | R8: v emulátore zamietnuť povolenie → zobrazí sa text a pole na mesto. R9: povoliť (emulátor: Extended controls → Location) → Domov ukáže „Moja poloha“ a predpoveď. |
 | A6.2 | §8.2 | A: `locationService.test.ts` – odpoveď bez `results` → `[]`; dva výsledky → dva `displayName`; vstup „a“ sa neodošle. R10: hľadať „xqzw“ → správa. |
 | A6.3 | `settings` | A: `save` a `load` v novej inštancii vráti rovnakú lokalitu. R11: reštart appky → lokalita ostane. |
-| A7.1 | P2, P3, D8 | A: `forecast.test.ts` s fixture – `now` 14:40 lokálne → prvá hodina 14:00, posledná 23:00; `now` 02:30 → prvá 06:00; `now` 23:10 → jediná 23:00; posun +3600 s sa použije, nie zóna telefónu. |
+| A7.1 | P2, P3, P7, D8, D13 | A: `forecast.test.ts` s fixture – `now` 14:40 lokálne → prvá hodina 14:00, posledná 23:00; `now` 02:30 → prvá 06:00; `now` 23:10 → jediná 23:00; posun +3600 s sa použije, nie zóna telefónu; `currentHours` predpovede načítanej o 14:40 zavolané o 18:10 → prvá hodina 18:00, zavolané o 00:30 ďalšieho dňa → prázdne. `weatherService.test.ts`: výsledok má `utcOffsetSeconds = 3600` a `fetchedAt = now`. R21: appku nechať v pozadí > 30 min (alebo posunúť čas emulátora) → po návrate sa predpoveď načíta znova. |
 | A7.2 | P5 | A: súhrn častí dňa pre fixture má očakávané min/max. R12: na Domove sa zobrazí súhrn. |
 | A7.3 | §8.3, D13 | A: `weatherService.test.ts` – výnimka → `offline`; HTTP 500 → `bad_response`; rôzne dĺžky polí → `bad_response`; teplota `null` → `bad_response`. R13: zapnúť režim lietadlo v emulátore → Skúsiť znova → chybová správa, žiadne hodiny. |
 | A8.1 | O1, O2, O8 | A: O-T1 kompletný šatník, stabilných 20 °C → top+bottom+shoes, 0 vrstiev, bez upozornení. |
-| A8.2 | O5–O7, engine bez I/O | A: O-T7 (príklad §7.4) presne podľa §7.4. Kontrola: `grep -rE "from '(react|react-native|expo)" src/domain` je prázdne. |
-| A8.3 | O3, O6, O11 | A: O-T8 dážď 14:00 + nepremokavá bunda a nepremokavé topánky → vybrané, pokyn o daždi; O-T9 dážď bez nepremokavých vecí → oba texty upozornení. |
-| A9.1 | O9 | A: O-T10 dve rovnako vhodné tričká → 1. a 2. návrh majú rôzne `signature`, tretí = prvý. |
+| A8.2 | O4–O7, engine bez I/O | A: O-T7 (príklad §7.4) presne podľa §7.4; O-T7b ráno 3 °C → sveter a bunda spolu (COMBO_BONUS_C); O-T18 jediná vrstva kabát −20…0 pri Tmin 10 °C sa nenavrhne (O4), výsledok bez vrstiev s upozornením pokrytia a pokynom „Celý deň nos základný outfit.“. Kontrola: `grep -rE "from '(react|react-native|expo)" src/domain` je prázdne. |
+| A8.3 | O3, O6, O11 | A: O-T8 dážď 14:00 + nepremokavá bunda a nepremokavé topánky → vybrané, pokyn o daždi; O-T9 dážď bez nepremokavých vecí → oba texty upozornení; O-T19 deň 16–17 °C, dážď o 14:00, tričko 15–30 a nepremokavá bunda 5–20 → bunda vo `layerIds`, pokyny presne „Celý deň vystačíš so základným outfitom.“ a „Okolo 14:00 hrozí dážď – maj po ruke: Pršiplášť.“ (O7 bez vynútenia dažďom). |
+| A9.1 | O9 | A: O-T10 dve rovnako vhodné tričká → 1. a 2. návrh majú rôzne `signature`, tretí = prvý; O-T10b sandále s medzerou v chlade sa neponúknu ako alternatíva (`total = 1`). |
 | A9.2 | O9 | A: O-T11 jediná kombinácia → `total = 1`. R14: tlačidlo ukáže správu A9.2. |
 | A10.1 | O1, O2 | A: O-T12 chýba obuv → `missing` „Na outfit ti chýba: obuv.“; O-T13 iba tričko 25–35 pri Tmax 10 → „Nemáš vrchný diel vhodný na 10 °C.“ |
 | A10.2 | P4 | A: prázdne okno → `no_weather`. R15: bez predpovede je Navrhnúť outfit neaktívne. |
 | A11.1 | O2, O6 | A: O-T7. |
-| A11.2 | O10 | A: O-T7 pokyny; O-T14 rozdiel 4 °C a potrebný sveter → jeden pokyn „Celý deň si obleč aj: Sveter.“ |
-| A11.3 | O11 | A: O-T15 Tmin 2 °C, iba sveter 8–18 → upozornenie s „(2 °C)“, návrh sa aj tak zobrazí. |
+| A11.2 | O10 | A: O-T7 pokyny; O-T14 rozdiel 4 °C a potrebný sveter → jeden pokyn „Celý deň si obleč aj: Sveter.“; O-T16 rozdiel 8 °C bez potreby vrstvy → jediný pokyn „Celý deň vystačíš so základným outfitom.“ |
+| A11.3 | O11 | A: O-T15 Tmin 2 °C, iba sveter 8–18 → upozornenie s „(2 °C)“, návrh sa aj tak zobrazí; O-T17 bez vrstiev pri 6 °C → pokyn „Celý deň nos základný outfit.“ a upozornenie s „(6 °C)“. |
 
-**Ručný checklist pre človeka** (po kroku s UI odškrtnúť položky, ktoré daný krok pokrýva): R1–R15 vyššie + R16: nič nie je skryté pod hlavičkou ani pod systémovou lištou; R17: všetky texty sú po slovensky; R18: chýbajúca fotka (vymazanie dát Expo Go mimo DB nie je potrebné – stačí kúsok, ktorému sa súbor nepodarilo načítať) zobrazí zástupný obrázok.
+**Ručný checklist pre človeka** (po kroku s UI odškrtnúť položky, ktoré daný krok pokrýva): R1–R15 vyššie + R16: nič nie je skryté pod hlavičkou ani pod systémovou lištou; R17: všetky texty sú po slovensky; R18: kúsok, ktorého fotku sa nepodarí načítať, zobrazí zástupný obrázok; R19: pole teploty otvorí na Androide číselnú klávesnicu a dá sa zadať záporné číslo; R20: po výbere kategórie bez fotky sa pri fotke zobrazí „Vyber fotografiu.“, pri vrchnej vrstve bez typu „Vyber typ vrstvy.“; R21: pozri A7.1; R22: GPS v emulátore bez nastavenej polohy → do 15 s správa a tlačidlá sú znova aktívne.
 
 ## 13. Implementačný postup
 
@@ -423,21 +426,22 @@ Každý krok = jeden beh pipeline: `/implement DESIGN.md <krok>`. Beh implementu
 | 4 | **Obrazovky šatníka.** `platform/expoImageStore.ts`, `idGen.ts`, `systemClock.ts`, `ui/AppContext.tsx` (otvorenie DB), `ui/components.tsx`, Šatník, Pridať oblečenie, odstránenie. | R1–R7 v emulátore. |
 | 5 | **Predpoveď – doména.** `domain/forecast.ts` (P1–P6), fixture §8.1. | testy A7.1, A7.2 prechádzajú. |
 | 6 | **Počasie a poloha.** `services/http.ts`, `platform/fetchHttp.ts`, `weatherService`, `locationService` (geocoding), obrazovky Domov a Lokalita, stav predpovede v `AppContext`. | testy A6.2, A7.3; R8–R13, R15. |
-| 7 | **OutfitEngine.** `domain/outfitEngine.ts` (O1–O12). | testy O-T1 až O-T15 prechádzajú. |
+| 7 | **OutfitEngine.** `domain/outfitEngine.ts` (O1–O12). | testy O-T1, O-T7 až O-T17 z §12.3 prechádzajú. |
 | 8 | **Obrazovka outfitu.** `outfit.tsx`, alternatíva, upozornenia, zástupný obrázok. | R14, R18. |
 | 9 | **Doladenie.** Kontrola grepu z A8.2, prázdne stavy, `README.md` s návodom na spustenie, celý checklist R1–R18. | všetko zelené a checklist odškrtnutý. |
+| 10 | **Opravy po nezávislej kontrole.** O4 a O7 (horná hranica vrstiev, dážď bez vynútenia), P7 a D13 (`currentHours`, `utcOffsetSeconds`/`fetchedAt` vo `Forecast`, obnova pri návrate do popredia), D14 (`GPS_TIMEOUT_MS`), §9 (klávesnica, chyby pod poliami, ošetrené zlyhanie uloženia lokality a odstránenia), §5.3 návratový typ `searchCity` bez zmeny kódu. Zmazať `.claude/settings.json` (pozostatok šablóny). V `README.md` neuvádzať pevný počet testov. | testy O-T18, O-T19 a nové prípady A7.1 prechádzajú; R19–R22 v emulátore. |
 
-Odporúčané commity (robí človek po verifikácii): `Step 1: scaffold`, `Step 2: wardrobe domain`, … `Step 9: polish`.
+Odporúčané commity (robí človek po verifikácii): `Step 1: scaffold`, `Step 2: wardrobe domain`, … `Step 9: polish`, `Step 10: review fixes`.
 
 ## 14. Riziká
 
 | # | Riziko | Opatrenie |
 |---|---|---|
-| R1 | Expo Go podporuje iba najnovšie SDK; po vydaní SDK 59 prestane Expo Go z obchodu otvárať projekt. Agent môže nainštalovať novšie verzie. | D2: iba `npx expo install`; CLAUDE.md to opakuje. Pri aktualizácii SDK samostatný krok. |
-| R2 | API `expo-file-system` sa medzi verziami mení. | Používa sa iba `File`, `Directory`, `Paths` z nainštalovanej verzie; rozhodujú typy v `node_modules`. |
-| R3 | Teploty zadané používateľom sú nepresné, návrh môže byť nevhodný. | Transparentné pravidlá §7, upozornenia O11; prahy v `config.ts`. |
-| R4 | Open-Meteo nedostupné alebo limity (bezplatné, nekomerčné použitie). | Chybové stavy §8.3; volanie len pri štarte, zmene lokality a na požiadanie. |
-| R5 | sql.js v testoch a expo-sqlite v telefóne sa môžu líšiť. | Iba štandardné SQL, žiadne transakcie ani kaskády; ručný test R3. |
-| R6 | GPS v emulátore nemá polohu, kým ju človek nenastaví. | Návod v README (Extended controls → Location); ručné mesto ako záloha. |
-| R7 | Vývoj na Windows: bez iOS simulátora. | Android emulátor + Expo Go; build kontrola `expo export --platform android`. |
-| R8 | Jeden beh nad celým dokumentom je priveľký na kontrolu. | §13: jeden beh na krok, kroky sú malé. |
+| K1 | Expo Go podporuje iba najnovšie SDK; po vydaní SDK 59 prestane Expo Go z obchodu otvárať projekt. Agent môže nainštalovať novšie verzie. | D2: iba `npx expo install`; CLAUDE.md to opakuje. Pri aktualizácii SDK samostatný krok. |
+| K2 | API `expo-file-system` sa medzi verziami mení. | Používa sa iba `File`, `Directory`, `Paths` z nainštalovanej verzie; rozhodujú typy v `node_modules`. |
+| K3 | Teploty zadané používateľom sú nepresné, návrh môže byť nevhodný. | Transparentné pravidlá §7, upozornenia O11; prahy v `config.ts`. |
+| K4 | Open-Meteo nedostupné alebo limity (bezplatné, nekomerčné použitie). | Chybové stavy §8.3; volanie len pri štarte, zmene lokality a na požiadanie. |
+| K5 | sql.js v testoch a expo-sqlite v telefóne sa môžu líšiť. | Iba štandardné SQL, žiadne transakcie ani kaskády; ručný test R3 z §12.3. |
+| K6 | GPS v emulátore nemá polohu, kým ju človek nenastaví. | Návod v README (Extended controls → Location); ručné mesto ako záloha. |
+| K7 | Vývoj na Windows: bez iOS simulátora. | Android emulátor + Expo Go; build kontrola `expo export --platform android`. |
+| K8 | Jeden beh nad celým dokumentom je priveľký na kontrolu. | §13: jeden beh na krok, kroky sú malé. |
