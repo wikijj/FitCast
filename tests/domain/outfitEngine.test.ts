@@ -173,6 +173,24 @@ describe('OutfitEngine', () => {
     );
   });
 
+  it('O-T18 layer whose upper limit is below Tmin is never suggested (O4, A8.2)', () => {
+    const coat = item('coat', 'outer_layer', -20, 0, { layer: 'coat' });
+    const r = ok(generateOutfit([tshirt, coat, jeans, sneakers], hours([[8, 10], [13, 20]])));
+    expect(r.suggestion.layerIds).toEqual([]);
+    expect(r.suggestion.instructions).toEqual(['Celý deň nos základný outfit.']);
+    expect(r.suggestion.warnings[0]).toContain('nepokryjú najchladnejšiu časť dňa (10 °C)');
+  });
+
+  it('O-T19 rain does not force a layer into the hourly plan (O7, A8.3)', () => {
+    const rainJacket = item('rainJacket', 'outer_layer', 5, 20, { layer: 'jacket', rainSuitable: true, name: 'Pršiplášť' });
+    const r = ok(generateOutfit([tshirt, rainJacket, jeans, sneakers], hours([[10, 16], [14, 17, 70], [18, 16]])));
+    expect(r.suggestion.layerIds).toContain('rainJacket');
+    expect(r.suggestion.instructions).toEqual([
+      'Celý deň vystačíš so základným outfitom.',
+      'Okolo 14:00 hrozí dážď – maj po ruke: Pršiplášť.',
+    ]);
+  });
+
   it('P4 empty hours → no_weather (A10.2)', () => {
     expect(generateOutfit([tshirt, jeans, sneakers], [])).toEqual({ kind: 'no_weather' });
   });

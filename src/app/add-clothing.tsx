@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { CATEGORY_LABEL, LAYER_LABEL } from '../domain/labels';
 import { CATEGORIES, LAYER_TYPES, type Category, type LayerType } from '../domain/types';
-import { validateDraft } from '../domain/validation';
+import { MSG, validateDraft } from '../domain/validation';
 import { S } from '../strings';
 import { useApp } from '../ui/AppContext';
 import { Button, Chip, Notice, styles as ui } from '../ui/components';
@@ -24,6 +24,9 @@ export default function AddClothingScreen() {
   const [name, setName] = useState('');
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [minTouched, setMinTouched] = useState(false);
+  const [maxTouched, setMaxTouched] = useState(false);
 
   const { errors, draft } = validateDraft({ photoUri, category, layerType, minTemp, maxTemp, rainSuitable, name });
 
@@ -35,7 +38,10 @@ export default function AddClothingScreen() {
         aspect: [1, 1],
         quality: 0.7,
       });
-      if (!r.canceled && r.assets.length > 0) setPhotoUri(r.assets[0].uri);
+      if (!r.canceled && r.assets.length > 0) {
+        setPhotoUri(r.assets[0].uri);
+        setDirty(true);
+      }
     } catch {
       setFailure(S.pickFailed);
     }
@@ -54,9 +60,14 @@ export default function AddClothingScreen() {
     }
   };
 
-  // Show temperature errors only after the user typed something (A3.2 shows on input).
-  const minErr = minTemp !== '' ? errors.minTemp : undefined;
-  const maxErr = maxTemp !== '' ? errors.maxTemp : undefined;
+  // §9: V3/V4/V7 right after typing into a field; V1, V2, V6 once any field was changed.
+  const minErr = errors.minTemp && (minTouched || (errors.minTemp === MSG.range && maxTouched)) ? errors.minTemp : undefined;
+  const maxErr = errors.maxTemp && maxTouched ? errors.maxTemp : undefined;
+  const photoErr = dirty ? errors.photo : undefined;
+  const categoryErr = dirty ? errors.category : undefined;
+  const layerErr = dirty ? errors.layerType : undefined;
+  const hasVisibleError = !!(minErr || maxErr || photoErr || categoryErr || layerErr || errors.name);
+  const keyboard = Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'numeric';
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -71,36 +82,39 @@ export default function AddClothingScreen() {
             </View>
           )}
         </Pressable>
+        {photoErr && <Text style={ui.error}>{photoErr}</Text>}
         {photoUri && <Button title={S.changePhoto} variant="secondary" icon="images-outline" onPress={pick} />}
 
         <Section title={S.category}>
           <View style={st.wrap}>
             {CATEGORIES.map((c) => (
-              <Chip key={c} label={CATEGORY_LABEL[c]} selected={category === c} onPress={() => setCategory(c)} />
+              <Chip key={c} label={CATEGORY_LABEL[c]} selected={category === c} onPress={() => { setCategory(c); setDirty(true); }} />
             ))}
           </View>
+          {categoryErr && <Text style={ui.error}>{categoryErr}</Text>}
         </Section>
 
         {category === 'outer_layer' && (
           <Section title={S.layerType}>
             <View style={st.wrap}>
               {LAYER_TYPES.map((t) => (
-                <Chip key={t} label={LAYER_LABEL[t]} selected={layerType === t} onPress={() => setLayerType(t)} />
+                <Chip key={t} label={LAYER_LABEL[t]} selected={layerType === t} onPress={() => { setLayerType(t); setDirty(true); }} />
               ))}
             </View>
+            {layerErr && <Text style={ui.error}>{layerErr}</Text>}
           </Section>
         )}
 
         <View style={st.row}>
           <View style={{ flex: 1 }}>
             <Section title={S.tempFrom}>
-              <TextInput value={minTemp} onChangeText={setMinTemp} keyboardType="numbers-and-punctuation" style={st.input} placeholder="5" placeholderTextColor={C.muted} />
+              <TextInput value={minTemp} onChangeText={(v) => { setMinTemp(v); setMinTouched(true); setDirty(true); }} keyboardType={keyboard} style={st.input} placeholder="5" placeholderTextColor={C.muted} />
               {minErr && <Text style={ui.error}>{minErr}</Text>}
             </Section>
           </View>
           <View style={{ flex: 1 }}>
             <Section title={S.tempTo}>
-              <TextInput value={maxTemp} onChangeText={setMaxTemp} keyboardType="numbers-and-punctuation" style={st.input} placeholder="20" placeholderTextColor={C.muted} />
+              <TextInput value={maxTemp} onChangeText={(v) => { setMaxTemp(v); setMaxTouched(true); setDirty(true); }} keyboardType={keyboard} style={st.input} placeholder="20" placeholderTextColor={C.muted} />
               {maxErr && <Text style={ui.error}>{maxErr}</Text>}
             </Section>
           </View>
@@ -108,16 +122,16 @@ export default function AddClothingScreen() {
 
         <View style={st.switchRow}>
           <Text style={ui.body}>{S.rainSuitable}</Text>
-          <Switch value={rainSuitable} onValueChange={setRainSuitable} trackColor={{ true: C.accent }} />
+          <Switch value={rainSuitable} onValueChange={(v) => { setRainSuitable(v); setDirty(true); }} trackColor={{ true: C.accent }} />
         </View>
 
         <Section title={S.nameOptional}>
-          <TextInput value={name} onChangeText={setName} style={st.input} placeholder={S.namePlaceholder} placeholderTextColor={C.muted} maxLength={60} />
+          <TextInput value={name} onChangeText={(v) => { setName(v); setDirty(true); }} style={st.input} placeholder={S.namePlaceholder} placeholderTextColor={C.muted} maxLength={60} />
           {errors.name && <Text style={ui.error}>{errors.name}</Text>}
         </Section>
 
         {failure && <Notice text={failure} />}
-        {!draft && <Text style={ui.muted}>{S.formHint}</Text>}
+        {!draft && !hasVisibleError && <Text style={ui.muted}>{S.formHint}</Text>}
 
         <Button title={S.save} icon="checkmark" disabled={!draft || saving} onPress={save} />
         <Button title={S.cancel} variant="secondary" onPress={() => router.back()} />

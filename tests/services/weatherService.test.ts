@@ -18,6 +18,8 @@ describe('weatherService (A7.1, A7.3)', () => {
     if (!r.ok) throw new Error('expected ok');
     expect(r.forecast.locationName).toBe('Bratislava');
     expect(r.forecast.hours[0].time).toBe('2026-12-03T14:00');
+    expect(r.forecast.utcOffsetSeconds).toBe(3600);
+    expect(r.forecast.fetchedAt).toBe(at1440);
   });
 
   it('network exception → offline', async () => {

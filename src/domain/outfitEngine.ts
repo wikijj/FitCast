@@ -46,7 +46,8 @@ export function generateOutfit(items: ClothingItem[], hours: WeatherHour[], inde
   if (noFit.length > 0) return { kind: 'missing', messages: noFit };
 
   // O4 – layer sets
-  const layers = items.filter((i) => i.category === 'outer_layer');
+  // O4: only layers wearable at least in the coldest hour (maxTempC >= Tmin)
+  const layers = items.filter((i) => i.category === 'outer_layer' && i.maxTempC >= tMin);
   const sets = layerSets(layers);
 
   // O6 – best layer set per top
@@ -192,17 +193,13 @@ function compareCandidates(a: Candidate, b: Candidate): number {
   );
 }
 
-/** O7 – layers worn in one hour. */
+/** O7 – layers worn in one hour; only layers whose upper limit allows the hour's temperature. Rain does not force a layer. */
 export function wornAt(top: ClothingItem, S: ClothingItem[], h: WeatherHour): ClothingItem[] {
-  const singles = [...S].sort((a, b) => b.minTempC - a.minTempC).map((l) => [l]);
+  const allowed = S.filter((l) => l.maxTempC >= h.temperatureC);
+  const singles = [...allowed].sort((a, b) => b.minTempC - a.minTempC).map((l) => [l]);
   const options: ClothingItem[][] = [[], ...singles];
-  if (S.length === 2) options.push(S);
-  let worn = options.find((W) => bound(top, W) <= h.temperatureC) ?? S;
-  if (h.precipitationProbability >= RAIN_PROBABILITY_PCT) {
-    const rainLayer = S.find((l) => l.rainSuitable);
-    if (rainLayer && !worn.includes(rainLayer)) worn = S.filter((l) => worn.includes(l) || l === rainLayer);
-  }
-  return worn;
+  if (allowed.length === 2) options.push(allowed);
+  return options.find((W) => bound(top, W) <= h.temperatureC) ?? allowed;
 }
 
 function names(list: ClothingItem[]): string {

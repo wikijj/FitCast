@@ -1,5 +1,5 @@
 import { DAY_START_HOUR } from '../config';
-import type { WeatherHour } from './types';
+import type { Forecast, WeatherHour } from './types';
 
 export interface ParsedForecast {
   utcOffsetSeconds: number;
@@ -59,10 +59,18 @@ export function localNow(nowMs: number, utcOffsetSeconds: number): { date: strin
 }
 
 /** P3 / D8 – hours of today from max(current hour, DAY_START_HOUR) to 23:00. */
-export function remainingHoursOfToday(parsed: ParsedForecast, nowMs: number): WeatherHour[] {
+export function remainingHoursOfToday(
+  parsed: { utcOffsetSeconds: number; hours: WeatherHour[] },
+  nowMs: number,
+): WeatherHour[] {
   const { date, hour } = localNow(nowMs, parsed.utcOffsetSeconds);
   const from = Math.max(hour, DAY_START_HOUR);
   return parsed.hours.filter((h) => h.time.startsWith(date) && h.hour >= from);
+}
+
+/** P7 – evaluated hours trimmed again at the time of use; empty once the local day has changed. */
+export function currentHours(forecast: Pick<Forecast, 'utcOffsetSeconds' | 'hours'>, nowMs: number): WeatherHour[] {
+  return remainingHoursOfToday(forecast, nowMs);
 }
 
 export type DayPart = 'morning' | 'afternoon' | 'evening';

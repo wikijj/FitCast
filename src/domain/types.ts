@@ -32,6 +32,8 @@ export interface WeatherHour {
 
 export interface Forecast {
   locationName: string;
+  utcOffsetSeconds: number;
+  fetchedAt: number;
   hours: WeatherHour[];
 }
 

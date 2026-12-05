@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../fixtures/forecast-bratislava.json';
 import {
+  currentHours,
   formatDayPart,
   localNow,
   parseForecastResponse,
@@ -71,6 +72,26 @@ describe('P2/P3 remaining hours (A7.1, D8)', () => {
     // 23:30 UTC on Dec 3 is already 00:30 on Dec 4 in Bratislava → nothing left of Dec 3.
     expect(localNow(Date.UTC(2026, 11, 3, 23, 30), 3600)).toEqual({ date: '2026-12-04', hour: 0 });
     expect(remainingHoursOfToday(parsed, Date.UTC(2026, 11, 3, 23, 30))).toEqual([]);
+  });
+});
+
+describe('P7 currentHours (A7.1, D13)', () => {
+  const loaded = {
+    locationName: 'Bratislava',
+    utcOffsetSeconds: parsed.utcOffsetSeconds,
+    fetchedAt: at(14, 40),
+    hours: remainingHoursOfToday(parsed, at(14, 40)),
+  };
+  it('forecast loaded at 14:40, used at 18:10 → starts at 18:00', () => {
+    const h = currentHours(loaded, at(18, 10));
+    expect(h[0].time).toBe('2026-12-03T18:00');
+    expect(h.at(-1)!.time).toBe('2026-12-03T23:00');
+  });
+  it('forecast loaded at 14:40, used at 00:30 the next day → empty', () => {
+    expect(currentHours(loaded, at(24, 30))).toEqual([]);
+  });
+  it('used right after loading → unchanged window', () => {
+    expect(currentHours(loaded, at(14, 40))).toEqual(loaded.hours);
   });
 });
 

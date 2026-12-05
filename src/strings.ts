@@ -29,6 +29,7 @@ export const S = {
   wardrobeEmptyFilter: 'V tejto kategórii zatiaľ nič nemáš.',
   addClothing: 'Pridať oblečenie',
   deleteTitle: 'Odstrániť tento kúsok?',
+  removeFailed: 'Kúsok sa nepodarilo odstrániť. Skús to znova.',
   deleteText: 'Kúsok aj jeho fotografia sa natrvalo zmažú.',
   delete: 'Odstrániť',
   cancel: 'Zrušiť',
@@ -62,6 +63,7 @@ export const S = {
   cityPlaceholder: 'napr. Bratislava',
   search: 'Hľadať',
   cityNotFound: 'Mesto sa nenašlo. Skús iný názov.',
+  locationSaveFailed: 'Polohu sa nepodarilo uložiť. Skús to znova.',
   searchFailed: 'Vyhľadávanie zlyhalo. Skontroluj pripojenie na internet.',
 
   // Outfit

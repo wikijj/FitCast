@@ -24,6 +24,7 @@ export default function WardrobeScreen() {
   const [filter, setFilter] = useState<Category | null>(null);
   const [items, setItems] = useState<ClothingItem[] | null>(null);
   const [total, setTotal] = useState(0);
+  const [removeError, setRemoveError] = useState(false);
 
   const wardrobe = app.phase === 'ready' ? app.services.wardrobe : null;
 
@@ -56,7 +57,12 @@ export default function WardrobeScreen() {
         text: S.delete,
         style: 'destructive',
         onPress: async () => {
-          await wardrobe.remove(item.id);
+          setRemoveError(false);
+          try {
+            await wardrobe.remove(item.id);
+          } catch {
+            setRemoveError(true);
+          }
           await reload();
         },
       },
@@ -72,6 +78,12 @@ export default function WardrobeScreen() {
           ))}
         </ScrollView>
       </View>
+
+      {removeError && (
+        <View style={{ paddingHorizontal: SP.l, paddingBottom: SP.s }}>
+          <Notice text={S.removeFailed} />
+        </View>
+      )}
 
       <FlatList
         data={items}

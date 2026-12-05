@@ -3,8 +3,10 @@ import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { itemLabel, LAYER_LABEL } from '../domain/labels';
+import { currentHours } from '../domain/forecast';
 import { generateOutfit } from '../domain/outfitEngine';
 import type { ClothingItem } from '../domain/types';
+import { systemClock } from '../platform/systemClock';
 import { S } from '../strings';
 import { useApp } from '../ui/AppContext';
 import { Button, Card, ItemPhoto, Loading, Notice, styles as ui } from '../ui/components';
@@ -25,10 +27,13 @@ export default function OutfitScreen() {
   );
 
   const forecast = app.phase === 'ready' && app.weather.status === 'ok' ? app.weather.forecast : null;
-  const result = useMemo(
-    () => (items ? generateOutfit(items, forecast?.hours ?? [], index) : null),
-    [items, forecast, index],
-  );
+  const tick = app.phase === 'ready' ? app.tick : 0;
+  // P7 – the window is trimmed again at the time of use; `items` is reloaded on every focus.
+  const result = useMemo(() => {
+    void tick;
+    const hours = forecast ? currentHours(forecast, systemClock.now()) : [];
+    return items ? generateOutfit(items, hours, index) : null;
+  }, [items, forecast, index, tick]);
 
   if (app.phase !== 'ready' || !wardrobe || !result) return <Loading />;
 

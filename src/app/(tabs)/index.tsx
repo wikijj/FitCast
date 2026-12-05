@@ -1,8 +1,10 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { formatDayPart, summarizeDayParts } from '../../domain/forecast';
+import { currentHours, formatDayPart, summarizeDayParts } from '../../domain/forecast';
 import { weatherCodeLabel } from '../../domain/labels';
 import type { WeatherHour } from '../../domain/types';
+import { systemClock } from '../../platform/systemClock';
 import { S } from '../../strings';
 import { useApp } from '../../ui/AppContext';
 import { Button, Card, Loading, Notice, styles as ui } from '../../ui/components';
@@ -10,6 +12,12 @@ import { C, R, SP } from '../../ui/theme';
 
 export default function HomeScreen() {
   const app = useApp();
+  const [focusTick, setFocusTick] = useState(0);
+  useFocusEffect(
+    useCallback(() => {
+      setFocusTick((t) => t + 1); // re-trim the day window when the screen regains focus (P7)
+    }, []),
+  );
   if (app.phase === 'loading') return <Loading />;
   if (app.phase === 'error') {
     return (
@@ -31,7 +39,8 @@ export default function HomeScreen() {
     );
   }
 
-  const hours = weather.status === 'ok' ? weather.forecast.hours : [];
+  void focusTick;
+  const hours = weather.status === 'ok' ? currentHours(weather.forecast, systemClock.now()) : [];
   const empty = weather.status === 'ok' && hours.length === 0;
 
   return (

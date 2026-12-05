@@ -1,3 +1,5 @@
+import { AppState as RNAppState } from 'react-native';
+import { FORECAST_MAX_AGE_MS } from '../config';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { openExpoDb } from '../db/expoDb';
 import { runMigrations } from '../db/migrations';
@@ -31,6 +33,8 @@ type AppState =
       weather: WeatherState;
       setLocation: (loc: LocationSelection) => Promise<void>;
       reloadWeather: () => void;
+      /** Changes whenever the app returns to the foreground, so screens re-trim the day window (P7). */
+      tick: number;
     };
 
 const Ctx = createContext<AppState>({ phase: 'loading' });
@@ -43,10 +47,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [failed, setFailed] = useState(false);
   const [location, setLoc] = useState<LocationSelection | null>(null);
   const [weather, setWeather] = useState<WeatherState>({ status: 'idle' });
+  const [tick, setTick] = useState(0);
   const requestId = useRef(0);
+  const locationRef = useRef<LocationSelection | null>(null);
+  const lastFetchAt = useRef<number | null>(null);
 
   const loadWeather = useCallback(async (loc: LocationSelection) => {
     const id = ++requestId.current;
+    locationRef.current = loc;
+    lastFetchAt.current = systemClock.now();
     setWeather({ status: 'loading' }); // D13: the old forecast is dropped immediately
     const r = await weatherService.fetchForecast(loc, systemClock.now());
     if (id !== requestId.current) return; // a newer request won
@@ -77,6 +86,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [loadWeather]);
 
+  // D13 – reload when returning to the foreground and the forecast is older than FORECAST_MAX_AGE_MS.
+  useEffect(() => {
+    const sub = RNAppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      setTick((t) => t + 1);
+      const loc = locationRef.current;
+      const last = lastFetchAt.current;
+      if (loc && last !== null && systemClock.now() - last > FORECAST_MAX_AGE_MS) void loadWeather(loc);
+    });
+    return () => sub.remove();
+  }, [loadWeather]);
+
   const value = useMemo<AppState>(() => {
     if (failed) return { phase: 'error' };
     if (!services) return { phase: 'loading' };
@@ -85,6 +106,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       services,
       location,
       weather,
+      tick,
       setLocation: async (loc) => {
         await services.location.save(loc);
         setLoc(loc);
@@ -94,7 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (location) void loadWeather(location);
       },
     };
-  }, [failed, services, location, weather, loadWeather]);
+  }, [failed, services, location, weather, tick, loadWeather]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -8,5 +8,7 @@ export const MIN_TEMP_LIMIT_C = -30;
 export const MAX_TEMP_LIMIT_C = 45;
 export const NAME_MAX_LENGTH = 40;
 export const NETWORK_TIMEOUT_MS = 10_000;
+export const GPS_TIMEOUT_MS = 15_000;
+export const FORECAST_MAX_AGE_MS = 30 * 60 * 1000;
 export const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 export const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';

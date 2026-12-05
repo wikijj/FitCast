@@ -39,7 +39,12 @@ export function createWeatherService(deps: { http: HttpGet; timeoutMs?: number }
       if (!parsed) return { ok: false, error: 'bad_response' };
       return {
         ok: true,
-        forecast: { locationName: loc.displayName, hours: remainingHoursOfToday(parsed, nowMs) },
+        forecast: {
+          locationName: loc.displayName,
+          utcOffsetSeconds: parsed.utcOffsetSeconds,
+          fetchedAt: nowMs,
+          hours: remainingHoursOfToday(parsed, nowMs),
+        },
       };
     },
   };

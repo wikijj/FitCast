@@ -2,11 +2,29 @@ import * as Location from 'expo-location';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { GPS_TIMEOUT_MS } from '../config';
 import type { LocationSelection } from '../domain/types';
 import { S } from '../strings';
 import { useApp } from '../ui/AppContext';
 import { Button, Card, Notice, styles as ui } from '../ui/components';
 import { C, R, SP } from '../ui/theme';
+
+/** D14 – resolves to null when `p` does not settle within `ms` (or rejects). */
+function orNull<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
 
 export default function LocationScreen() {
   const app = useApp();
@@ -17,9 +35,16 @@ export default function LocationScreen() {
 
   if (app.phase !== 'ready') return null;
 
-  const choose = async (loc: LocationSelection) => {
-    await app.setLocation(loc);
+  /** Returns false (with a message) when saving the location failed. */
+  const choose = async (loc: LocationSelection): Promise<boolean> => {
+    try {
+      await app.setLocation(loc);
+    } catch {
+      setMessage(S.locationSaveFailed);
+      return false;
+    }
     router.back();
+    return true;
   };
 
   const useGps = async () => {
@@ -32,8 +57,8 @@ export default function LocationScreen() {
         return;
       }
       const pos =
-        (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null)) ??
-        (await Location.getLastKnownPositionAsync());
+        (await orNull(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), GPS_TIMEOUT_MS)) ??
+        (await orNull(Location.getLastKnownPositionAsync(), GPS_TIMEOUT_MS));
       if (!pos) {
         setMessage(S.gpsFailed);
         return;
@@ -94,7 +119,7 @@ export default function LocationScreen() {
         <Pressable
           key={`${r.latitude},${r.longitude}`}
           style={({ pressed }) => [st.result, pressed && { backgroundColor: C.accentSoft }]}
-          onPress={() => choose(r)}
+          onPress={() => void choose(r)}
           accessibilityRole="button"
         >
           <Text style={ui.body}>{r.displayName}</Text>
