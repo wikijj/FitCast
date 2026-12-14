@@ -191,6 +191,39 @@ describe('OutfitEngine', () => {
     ]);
   });
 
+  it('O-T20 RAIN_PROBABILITY_PCT boundary: 50 % is rain, 49 % is not (§7.1)', () => {
+    const items = [tshirt, jeans, sneakers];
+    const at50 = ok(generateOutfit(items, hours([[10, 20], [15, 22, 50]])));
+    expect(at50.suggestion.warnings).toContain('Hrozí dážď a nemáš obuv vhodnú do dažďa.');
+    const at49 = ok(generateOutfit(items, hours([[10, 20], [15, 22, 49]])));
+    expect(at49.suggestion.warnings).toEqual([]);
+  });
+
+  it('O-T21 LAYERING_SWING_C boundary: 6 °C → per part of day, 5 °C → one all-day instruction (§7.1, O10)', () => {
+    const items = [tshirt, sweater, jeans, sneakers];
+    const swing6 = ok(generateOutfit(items, hours([[9, 12], [14, 18]])));
+    expect(swing6.suggestion.instructions).toEqual(['Ráno si obleč aj: Sveter.', 'Popoludní môžeš odložiť: Sveter.']);
+    const swing5 = ok(generateOutfit(items, hours([[9, 13], [14, 18]])));
+    expect(swing5.suggestion.instructions).toEqual(['Celý deň si obleč aj: Sveter.']);
+  });
+
+  it('O-T22 COMBO_BONUS_C boundary: sweater + jacket cover 2 °C, not 1 °C (§7.1, O5)', () => {
+    const items = [tshirt, sweater, jacket, jeans, sneakers];
+    const at2 = ok(generateOutfit(items, hours([[8, 2], [13, 18]])));
+    expect(at2.suggestion.layerIds).toEqual(['sweater', 'jacket']);
+    expect(at2.suggestion.warnings.some((w) => w.includes('nepokryjú'))).toBe(false);
+    const at1 = ok(generateOutfit(items, hours([[8, 1], [13, 18]])));
+    expect(at1.suggestion.warnings).toContain(
+      'Tvoje vrstvy nepokryjú najchladnejšiu časť dňa (1 °C). Zváž pridať teplejšiu vrstvu.',
+    );
+  });
+
+  it('O-T23 MAX_CANDIDATES_PER_CATEGORY: 10 equal tops → at most 8 suggestions (§7.1, O3)', () => {
+    const tops = Array.from({ length: 10 }, (_, i) => item(`top${i}`, 'top', 15, 30));
+    const r = ok(generateOutfit([...tops, jeans, sneakers], hours([[12, 20]])));
+    expect(r.total).toBe(8);
+  });
+
   it('P4 empty hours → no_weather (A10.2)', () => {
     expect(generateOutfit([tshirt, jeans, sneakers], [])).toEqual({ kind: 'no_weather' });
   });
